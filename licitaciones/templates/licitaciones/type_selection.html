@@ -36,7 +36,7 @@
     }
     .tender-options {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
         gap: 1.25rem;
     }
     .tender-option {
@@ -95,6 +95,20 @@
                         Espacio reservado para los procesos licitatorios en el exterior.
                     </p>
                     <a href="{% url 'licitaciones:foreign_dashboard' %}" class="btn btn-primary" style="background:#1f4b63;border-color:#1f4b63;">
+                        Ingresar <i class="fa-solid fa-arrow-right ms-2"></i>
+                    </a>
+                </div>
+            </section>
+            <section class="card tender-option">
+                <div class="card-body p-4 d-flex flex-column">
+                    <div class="tender-option-icon bg-info-subtle text-info mb-4">
+                        <i class="fa-solid fa-folder-open"></i>
+                    </div>
+                    <h2 class="h4 fw-bold">CASOS FMS</h2>
+                    <p class="text-muted flex-grow-1">
+                        Espacio reservado para la gestión de casos FMS.
+                    </p>
+                    <a href="{% url 'licitaciones:fms_dashboard' %}" class="btn btn-primary" style="background:#1f4b63;border-color:#1f4b63;">
                         Ingresar <i class="fa-solid fa-arrow-right ms-2"></i>
                     </a>
                 </div>

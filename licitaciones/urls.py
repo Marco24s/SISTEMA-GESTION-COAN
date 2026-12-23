@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from . import fms_views
 
 app_name = "licitaciones"
 
@@ -69,5 +70,19 @@ urlpatterns = [
         views.ForeignTenderDeleteView.as_view(),
         name="foreign_delete",
     ),
+    # CASOS FMS reutiliza por ahora el flujo de licitaciones del exterior.
+    path("fms/", fms_views.FMSTenderDashboardView.as_view(), name="fms_dashboard"),
+    path("fms/procesos/", fms_views.FMSProcessListView.as_view(), name="fms_list"),
+    path("fms/procesos/nuevo/", fms_views.FMSProcessCreateView.as_view(), name="fms_create"),
+    path("fms/historial/", fms_views.FMSProcessHistoryView.as_view(), name="fms_history"),
+    path("fms/procesos/<int:pk>/", fms_views.FMSProcessDetailView.as_view(), name="fms_detail"),
+    path("fms/procesos/<int:pk>/editar/", fms_views.FMSProcessUpdateView.as_view(), name="fms_update"),
+    path("fms/procesos/<int:pk>/archivo/", fms_views.FMSArchiveToggleView.as_view(), name="fms_archive_toggle"),
+    path("fms/procesos/exportar/excel/", fms_views.export_fms_excel, name="fms_export_excel"),
+    path("fms/<int:process_pk>/requerimientos/nuevo/", fms_views.FMSRequirementCreateView.as_view(), name="fms_requirement_create"),
+    path("fms/requerimientos/<int:pk>/editar/", fms_views.FMSRequirementUpdateView.as_view(), name="fms_requirement_update"),
+    path("fms/<int:process_pk>/novedades/nueva/", fms_views.FMSUpdateCreateView.as_view(), name="fms_update_create"),
+    path("fms/novedades/<int:pk>/editar/", fms_views.FMSUpdateUpdateView.as_view(), name="fms_update_update"),
+    path("fms/borrar/<str:model_type>/<int:pk>/", fms_views.FMSDeleteView.as_view(), name="fms_delete"),
     path("notificacion/<int:pk>/leer/", views.mark_notification_read, name="notification_read"),
 ]

@@ -1,0 +1,128 @@
+{% extends "licitaciones/base_fms.html" %}
+{% load humanize %}
+
+{% block title %}{{ process.process_number }}{% endblock %}
+
+{% block content %}
+<style>
+    .amount-box { border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; min-height:112px; }
+    .timeline-item { border-left:3px solid #1f4b63; padding-left:1rem; }
+</style>
+
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center mt-4 mb-3 gap-3">
+    <div>
+        <a href="{% if process.is_active %}{% url 'licitaciones:fms_list' %}{% else %}{% url 'licitaciones:fms_history' %}{% endif %}" class="btn btn-sm btn-outline-secondary mb-2"><i class="fa-solid fa-arrow-left me-1"></i> Volver</a>
+        <h1 class="h2 mb-1">{{ process.process_number }}</h1>
+        <div class="d-flex gap-2 flex-wrap">
+            <span class="badge text-bg-primary">{{ process.status_label }}</span>
+            <span class="badge text-bg-light border">{{ process.currency_label }}</span>
+            {% if not process.is_active %}<span class="badge text-bg-secondary"><i class="fa-solid fa-box-archive me-1"></i> En historial</span>{% endif %}
+        </div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'licitaciones:fms_update' process.pk %}" class="btn btn-outline-primary"><i class="fa-solid fa-pen me-1"></i> Editar proceso</a>
+        <form method="post" action="{% url 'licitaciones:fms_archive_toggle' process.pk %}" onsubmit="return confirm('{% if process.is_active %}¿Archivar esta CASOS FMS?{% else %}¿Reactivar esta CASOS FMS?{% endif %}');">
+            {% csrf_token %}
+            <button class="btn {% if process.is_active %}btn-outline-secondary{% else %}btn-outline-success{% endif %}">
+                <i class="fa-solid {% if process.is_active %}fa-box-archive{% else %}fa-box-open{% endif %} me-1"></i>
+                {% if process.is_active %}Archivar{% else %}Reactivar{% endif %}
+            </button>
+        </form>
+        <a href="{% url 'licitaciones:fms_delete' 'process' process.pk %}" class="btn btn-outline-danger" title="Eliminar licitación con PIN"><i class="fa-solid fa-trash me-1"></i> Eliminar</a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl"><div class="amount-box p-3"><div class="small text-muted fw-bold">MONTO DEL CASO</div><div class="fs-4 fw-bold">{% if process.evaluation_amount is not None %}{{ process.currency_symbol }} {{ process.evaluation_amount|floatformat:2|intcomma }}{% else %}-{% endif %}</div><div class="small text-muted">{{ process.requirements.all|length }} requerimientos cargados</div></div></div>
+    <div class="col-sm-6 col-xl"><div class="amount-box p-3"><div class="small text-muted fw-bold">MONTO COMPROMETIDO</div><div class="fs-4 fw-bold">{{ process.currency_symbol }} {{ process.total_committed_amount|floatformat:2|intcomma }}</div></div></div>
+    <div class="col-sm-6 col-xl"><div class="amount-box p-3"><div class="small text-muted fw-bold">MONTO DEVENGADO</div><div class="fs-4 fw-bold">{{ process.currency_symbol }} {{ process.total_accrued_amount|floatformat:2|intcomma }}</div></div></div>
+    <div class="col-sm-6 col-xl"><div class="amount-box p-3"><div class="small text-muted fw-bold">SALDO SIN DEVENGAR</div><div class="fs-4 fw-bold">{{ process.currency_symbol }} {{ process.unspent_amount|floatformat:2|intcomma }}</div></div></div>
+    <div class="col-sm-6 col-xl"><div class="amount-box p-3"><div class="small text-muted fw-bold">SALDO SIN COMPROMETER</div><div class="fs-4 fw-bold">{% if process.uncommitted_amount is not None %}{{ process.currency_symbol }} {{ process.uncommitted_amount|floatformat:2|intcomma }}{% else %}-{% endif %}</div><div class="fs-4 fw-bold text-danger">Informado por MNLA: {% if process.reported_uncommitted_amount is not None %}{{ process.currency_symbol }} {{ process.reported_uncommitted_amount|floatformat:2|intcomma }}{% else %}-{% endif %}</div></div></div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white"><h2 class="h5 mb-0"><i class="fa-solid fa-circle-info me-2 text-primary"></i>Datos del CASO</h2></div>
+    <div class="card-body"><div class="row g-3">
+        <div class="col-md-6"><div class="small text-muted">Objeto / Expediente</div><strong>{{ process.expediente|default:"-" }}</strong></div>
+        <div class="col-md-6"><div class="small text-muted">Estado de la contratacion</div><strong>{{ process.status_label }}</strong></div>
+        <div class="col-md-6"><div class="small text-muted">LOA firmada</div>{% if process.loa_signed_date %}{{ process.loa_signed_date|date:"d/m/Y" }}{% else %}-{% endif %}</div>
+        <div class="col-md-6"><div class="small text-muted">Incoterm</div>{{ process.incoterm|default:"-" }}</div>
+        <div class="col-md-6"><div class="small text-muted">Recepción promedio ponderada</div>{% if process.overall_receipt_percentage is not None %}{{ process.overall_receipt_percentage|floatformat:2 }}%{% else %}-{% endif %}</div>
+    </div></div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h2 class="h5 mb-0"><i class="fa-solid fa-list-check me-2 text-primary"></i>Requerimientos</h2>
+        <a href="{% url 'licitaciones:fms_requirement_create' process.pk %}" class="btn btn-sm btn-primary"><i class="fa-solid fa-plus me-1"></i> Agregar REQ</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light"><tr><th>REQ</th><th>Monto asignado</th><th>% recepción</th><th>Monto devengado</th><th>Estado</th><th>Taller</th><th>Aeronave / sistema</th><th>Descripción</th><th></th></tr></thead>
+            <tbody>
+            {% for requirement in process.requirements.all %}
+                <tr>
+                    <td><strong>{{ requirement.requirement_number }}</strong></td>
+                    <td class="text-nowrap">{{ process.currency_symbol }} {{ requirement.requested_amount|floatformat:2|intcomma }}</td>
+                    <td>{% if requirement.receipt_percentage is not None %}{{ requirement.receipt_percentage|floatformat:2 }}%{% else %}-{% endif %}</td>
+                    <td class="text-nowrap">{% if requirement.accrued_amount is not None %}{{ process.currency_symbol }} {{ requirement.accrued_amount|floatformat:2|intcomma }}{% else %}-{% endif %}</td>
+                    <td><span class="badge {% if requirement.is_active %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if requirement.is_active %}Activo{% else %}Inactivo{% endif %}</span></td>
+                    <td>{{ requirement.workshop_label }}</td>
+                    <td>{{ requirement.aircraft|default:"-" }}</td>
+                    <td>{{ requirement.description }}</td>
+                    <td class="text-end">
+                        <a href="{% url 'licitaciones:fms_requirement_update' requirement.pk %}" class="btn btn-sm btn-outline-primary me-1" title="Editar requerimiento"><i class="fa-solid fa-pen"></i></a>
+                        <a href="{% url 'licitaciones:fms_delete' 'requirement' requirement.pk %}" class="btn btn-sm btn-outline-danger" title="Eliminar requerimiento con PIN"><i class="fa-solid fa-trash"></i></a>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Todavía no se cargaron requerimientos.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h2 class="h5 mb-0"><i class="fa-solid fa-clock-rotate-left me-2 text-primary"></i>Historial documental</h2>
+        <a href="{% url 'licitaciones:fms_update_create' process.pk %}" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-plus me-1"></i> Agregar novedad</a>
+    </div>
+    <div class="card-body">
+        {% for update in process.updates.all %}
+            <div class="timeline-item mb-4">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
+                        <strong>{{ update.event_date|date:"d/m/Y" }}</strong>
+                        <span class="badge text-bg-light border">{{ update.get_document_type_display }}</span>
+                        {% if update.organization %}<span class="text-muted">{{ update.organization }}</span>{% endif %}
+                    </div>
+                    <div>
+                        <a href="{% url 'licitaciones:fms_update_update' update.pk %}" class="btn btn-sm btn-outline-primary me-1" title="Editar novedad"><i class="fa-solid fa-pen"></i></a>
+                        <a href="{% url 'licitaciones:fms_delete' 'update' update.pk %}" class="btn btn-sm btn-outline-danger" title="Eliminar novedad con PIN"><i class="fa-solid fa-trash"></i></a>
+                    </div>
+                </div>
+                {% if update.document_number %}<div class="small text-muted mb-1">{{ update.document_number }}</div>{% endif %}
+                <div>{{ update.description|linebreaksbr }}</div>
+            </div>
+        {% empty %}
+            <p class="text-muted mb-0">No hay novedades documentales registradas.</p>
+        {% endfor %}
+    </div>
+</div>
+
+{% if process.notes %}
+<div class="card border-0 shadow-sm mb-4"><div class="card-header bg-white"><h2 class="h5 mb-0">Observaciones generales</h2></div><div class="card-body">{{ process.notes|linebreaksbr }}</div></div>
+{% endif %}
+
+<div class="mt-4 mb-5">
+    <a href="{% if process.is_active %}{% url 'licitaciones:fms_list' %}{% else %}{% url 'licitaciones:fms_history' %}{% endif %}" class="btn btn-outline-secondary">
+        <i class="fa-solid fa-arrow-left me-1"></i> Volver
+    </a>
+</div>
+{% endblock %}
+
+
+
+
+

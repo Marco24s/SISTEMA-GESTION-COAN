@@ -361,6 +361,7 @@ def sync_tender_opening_statuses():
 
 
 class ForeignTenderProcess(models.Model):
+    MODULE_CHOICES = [("EXTERIOR", "Licitaciones en el Exterior"), ("FMS", "CASOS FMS")]
     PROCESS_TYPE_CHOICES = TenderProcess.PROCESS_TYPE_CHOICES
     CURRENCY_CHOICES = [
         ("USD", "Dolares"),
@@ -381,6 +382,7 @@ class ForeignTenderProcess(models.Model):
         ("DEJADO_SIN_EFECTO", "Dejado sin efecto"),
     ]
 
+    module = models.CharField(max_length=10, choices=MODULE_CHOICES, default="EXTERIOR", db_index=True)
     year = models.PositiveIntegerField(default=2026, verbose_name="Ejercicio / Año")
     process_number = models.CharField(max_length=60, verbose_name="Licitacion")
     expediente = models.CharField(max_length=150, blank=True, verbose_name="Objeto / Expediente")
@@ -423,9 +425,24 @@ class ForeignTenderProcess(models.Model):
         verbose_name="Monto asignado en adjudicacion",
     )
     allocation_gfh = models.TextField(blank=True, verbose_name="GFH de asignacion")
+    loa_signed_date = models.DateField(blank=True, null=True, verbose_name="LOA firmada")
+    reported_uncommitted_amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        blank=True,
+        null=True,
+        verbose_name="Saldo sin comprometer informado por el destino",
+    )
     incoterm = models.CharField(max_length=30, blank=True, verbose_name="Incoterm")
     saimb_number = models.CharField(max_length=30, blank=True, verbose_name="SAIMB Nro.")
     received = models.BooleanField(blank=True, null=True, verbose_name="Recibido")
+    receipt_percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        blank=True,
+        null=True,
+        verbose_name="Porcentaje de recepción",
+    )
     notes = models.TextField(blank=True, verbose_name="Observaciones generales")
     is_active = models.BooleanField(default=True, verbose_name="Activo")
     created_by = models.ForeignKey(
@@ -453,6 +470,12 @@ class ForeignTenderProcess(models.Model):
     def __str__(self):
         return f"{self.process_number} ({self.year})"
 
+    @property
+    def status_label(self):
+        if self.module == "FMS" and self.status == "EN_EVALUACION":
+            return "En proceso"
+        return self.get_status_display()
+
     def clean(self):
         errors = {}
         if self.currency == "OTRA" and not self.custom_currency.strip():
@@ -463,8 +486,16 @@ class ForeignTenderProcess(models.Model):
             value = getattr(self, field_name)
             if value is not None and value < 0:
                 errors[field_name] = "El monto no puede ser negativo."
+        if self.reported_uncommitted_amount is not None and self.reported_uncommitted_amount < 0:
+            errors["reported_uncommitted_amount"] = "El monto no puede ser negativo."
         if self.has_oca:
             self.received = None
+        if self.receipt_percentage is not None and not 0 <= self.receipt_percentage <= 100:
+            errors["receipt_percentage"] = "El porcentaje debe estar entre 0 y 100."
+        if self.module == "FMS" and self.pk and self.evaluation_amount is not None:
+            committed = sum((requirement.committed_amount for requirement in ForeignTenderRequirement.objects.filter(process_id=self.pk)), start=Decimal("0.00"))
+            if committed > self.evaluation_amount:
+                errors["evaluation_amount"] = "El monto del caso no puede ser menor que el monto comprometido en sus requerimientos."
         if errors:
             raise ValidationError(errors)
 
@@ -475,6 +506,8 @@ class ForeignTenderProcess(models.Model):
         super().save(*args, **kwargs)
 
     def get_absolute_url(self):
+        if self.module == "FMS":
+            return reverse("licitaciones:fms_detail", kwargs={"pk": self.pk})
         return reverse("licitaciones:foreign_detail", kwargs={"pk": self.pk})
 
     @property
@@ -496,6 +529,47 @@ class ForeignTenderProcess(models.Model):
             (requirement.requested_amount for requirement in self.requirements.all()),
             start=0,
         )
+
+    @property
+    def total_accrued_amount(self):
+        return sum(
+            (requirement.accrued_amount for requirement in self.requirements.all() if requirement.accrued_amount is not None),
+            start=Decimal("0.00"),
+        )
+
+    @property
+    def overall_receipt_percentage(self):
+        requirements = [
+            requirement
+            for requirement in self.requirements.all()
+            if requirement.receipt_percentage is not None
+        ]
+        if not requirements:
+            return None
+        total_amount = sum((requirement.requested_amount for requirement in requirements), start=Decimal("0.00"))
+        if total_amount == 0:
+            return sum((requirement.receipt_percentage for requirement in requirements), start=Decimal("0.00")) / len(requirements)
+        weighted_received = sum(
+            (requirement.requested_amount * requirement.receipt_percentage for requirement in requirements),
+            start=Decimal("0.00"),
+        )
+        return weighted_received / total_amount
+
+    @property
+    def total_committed_amount(self):
+        if self.module == "FMS":
+            return sum((requirement.committed_amount for requirement in self.requirements.all()), start=Decimal("0.00"))
+        return self.requested_amount
+
+    @property
+    def unspent_amount(self):
+        return self.total_committed_amount - self.total_accrued_amount
+
+    @property
+    def uncommitted_amount(self):
+        if self.evaluation_amount is None:
+            return None
+        return self.evaluation_amount - self.total_committed_amount
 
     @property
     def remaining_amount(self):
@@ -558,6 +632,21 @@ class ForeignTenderRequirement(models.Model):
         decimal_places=2,
         verbose_name="Monto del requerimiento",
     )
+    receipt_percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        blank=True,
+        null=True,
+        verbose_name="Porcentaje de recepción",
+    )
+    accrued_amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        blank=True,
+        null=True,
+        verbose_name="Monto devengado",
+    )
+    is_active = models.BooleanField(default=True, verbose_name="Activo")
     unit = models.ForeignKey(
         Unit,
         on_delete=models.PROTECT,
@@ -592,10 +681,32 @@ class ForeignTenderRequirement(models.Model):
     def __str__(self):
         return f"REQ {self.requirement_number} - {self.process.process_number}"
 
+    @property
+    def committed_amount(self):
+        if self.is_active:
+            return self.requested_amount or Decimal("0.00")
+        return self.accrued_amount or Decimal("0.00")
+
     def clean(self):
         errors = {}
         if self.requested_amount is not None and self.requested_amount < 0:
             errors["requested_amount"] = "El monto no puede ser negativo."
+        if self.receipt_percentage is not None and not 0 <= self.receipt_percentage <= 100:
+            errors["receipt_percentage"] = "El porcentaje debe estar entre 0 y 100."
+        if self.accrued_amount is not None and self.accrued_amount < 0:
+            errors["accrued_amount"] = "El monto devengado no puede ser negativo."
+        if self.accrued_amount is not None and self.requested_amount is not None and self.accrued_amount > self.requested_amount:
+            errors["accrued_amount"] = "El monto devengado no puede superar el monto asignado al requerimiento."
+        if self.process_id and self.process.module == "FMS" and self.requested_amount is not None:
+            other_requirements = self.process.requirements.all()
+            if self.pk:
+                other_requirements = other_requirements.exclude(pk=self.pk)
+            committed_total = sum(
+                (requirement.committed_amount for requirement in other_requirements),
+                start=Decimal("0.00"),
+            ) + self.committed_amount
+            if self.process.evaluation_amount is not None and committed_total > self.process.evaluation_amount:
+                errors["requested_amount"] = "El total comprometido de los requerimientos no puede superar el monto del caso."
         if not self.unit and not self.workshop.strip():
             errors["workshop"] = "Seleccione una unidad o indique el taller."
         if self.process_id and self.requirement_number:
@@ -846,6 +957,8 @@ class ForeignTenderUpdate(models.Model):
     DOCUMENT_TYPE_CHOICES = [
         ("GDE", "GDE"),
         ("GFH", "GFH"),
+        ("LOA", "LOA"),
+        ("LOR", "LOR"),
         ("NOTA", "Nota"),
         ("DISPOSICION", "Disposicion"),
         ("INFORME", "Informe"),

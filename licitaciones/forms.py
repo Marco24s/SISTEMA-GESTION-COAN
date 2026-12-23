@@ -215,6 +215,13 @@ class ForeignTenderUpdateForm(forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 4}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["document_type"].choices = [
+            choice for choice in self.fields["document_type"].choices
+            if choice[0] not in {"LOA", "LOR"}
+        ]
+
 
 class ForeignTenderPurchaseOrderForm(forms.ModelForm):
     issue_date = forms.DateField(

@@ -499,10 +499,10 @@ class ForeignTenderDashboardView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        processes = ForeignTenderProcess.objects.filter(is_active=True).prefetch_related("requirements", "updates")
+        processes = ForeignTenderProcess.objects.filter(module="EXTERIOR", is_active=True).prefetch_related("requirements", "updates")
         process_list = list(processes)
         totals_by_currency = list(
-            ForeignTenderProcess.objects.filter(is_active=True)
+            ForeignTenderProcess.objects.filter(module="EXTERIOR", is_active=True)
             .values("currency", "custom_currency")
             .annotate(
                 evaluation_total=Sum("evaluation_amount"),
@@ -533,12 +533,13 @@ class ForeignTenderDashboardView(LoginRequiredMixin, TemplateView):
 
 
 class ForeignTenderProcessListView(LoginRequiredMixin, ListView):
+    module = "EXTERIOR"
     model = ForeignTenderProcess
     template_name = "licitaciones/foreign_list.html"
     context_object_name = "processes"
 
     def get_queryset(self):
-        queryset = ForeignTenderProcess.objects.filter(is_active=True).prefetch_related(
+        queryset = ForeignTenderProcess.objects.filter(module=self.module, is_active=True).prefetch_related(
             "requirements", "purchase_orders__provision_requests", "updates"
         )
         year = _clean_int(self.request.GET.get("year"))
@@ -566,7 +567,7 @@ class ForeignTenderProcessListView(LoginRequiredMixin, ListView):
         context = super().get_context_data(**kwargs)
         context.update(
             {
-                "years": ForeignTenderProcess.objects.filter(is_active=True).order_by("-year")
+                "years": ForeignTenderProcess.objects.filter(module=self.module, is_active=True).order_by("-year")
                 .values_list("year", flat=True)
                 .distinct(),
                 "status_choices": ForeignTenderProcess.STATUS_CHOICES,
@@ -581,12 +582,13 @@ class ForeignTenderProcessListView(LoginRequiredMixin, ListView):
 
 
 class ForeignTenderProcessHistoryView(LoginRequiredMixin, ListView):
+    module = "EXTERIOR"
     model = ForeignTenderProcess
     template_name = "licitaciones/foreign_history.html"
     context_object_name = "processes"
 
     def get_queryset(self):
-        queryset = ForeignTenderProcess.objects.filter(is_active=False).prefetch_related(
+        queryset = ForeignTenderProcess.objects.filter(module=self.module, is_active=False).prefetch_related(
             "requirements", "purchase_orders__provision_requests", "updates"
         )
         year = _clean_int(self.request.GET.get("year"))
@@ -614,7 +616,7 @@ class ForeignTenderProcessHistoryView(LoginRequiredMixin, ListView):
         context = super().get_context_data(**kwargs)
         context.update(
             {
-                "years": ForeignTenderProcess.objects.filter(is_active=False)
+                "years": ForeignTenderProcess.objects.filter(module=self.module, is_active=False)
                 .order_by("-year")
                 .values_list("year", flat=True)
                 .distinct(),
@@ -648,6 +650,9 @@ class ForeignTenderProcessUpdateView(LoginRequiredMixin, GroupRequiredMixin, Suc
     template_name = "licitaciones/foreign_form.html"
     success_message = "Licitacion en el exterior actualizada correctamente."
 
+    def get_queryset(self):
+        return ForeignTenderProcess.objects.filter(module="EXTERIOR")
+
 
 class ForeignTenderProcessDetailView(LoginRequiredMixin, DetailView):
     model = ForeignTenderProcess
@@ -655,7 +660,7 @@ class ForeignTenderProcessDetailView(LoginRequiredMixin, DetailView):
     context_object_name = "process"
 
     def get_queryset(self):
-        return ForeignTenderProcess.objects.select_related("created_by").prefetch_related(
+        return ForeignTenderProcess.objects.filter(module="EXTERIOR").select_related("created_by").prefetch_related(
             "requirements__unit",
             "purchase_orders__provision_requests",
             "updates__created_by",
@@ -666,7 +671,7 @@ class ForeignTenderArchiveToggleView(LoginRequiredMixin, GroupRequiredMixin, Vie
     group_required = ["Supervisor", "Capturista"]
 
     def post(self, request, pk):
-        process = get_object_or_404(ForeignTenderProcess, pk=pk)
+        process = get_object_or_404(ForeignTenderProcess, pk=pk, module="EXTERIOR")
         process.is_active = not process.is_active
         process.save(update_fields=["is_active", "updated_at"])
         if process.is_active:
@@ -683,7 +688,7 @@ class ForeignTenderRequirementCreateView(LoginRequiredMixin, SuccessMessageMixin
     success_message = "Requerimiento agregado correctamente."
 
     def dispatch(self, request, *args, **kwargs):
-        self.process = get_object_or_404(ForeignTenderProcess, pk=kwargs["process_pk"])
+        self.process = get_object_or_404(ForeignTenderProcess, pk=kwargs["process_pk"], module="EXTERIOR")
         return super().dispatch(request, *args, **kwargs)
 
     def get_form(self, form_class=None):
@@ -722,6 +727,8 @@ class ForeignTenderRequirementUpdateView(LoginRequiredMixin, SuccessMessageMixin
     template_name = "licitaciones/foreign_child_form.html"
     success_message = "Requerimiento actualizado correctamente."
 
+    def get_queryset(self): return ForeignTenderRequirement.objects.filter(process__module="EXTERIOR")
+
     def form_valid(self, form):
         try:
             return super().form_valid(form)
@@ -753,7 +760,7 @@ class ForeignTenderUpdateCreateView(LoginRequiredMixin, SuccessMessageMixin, Cre
     success_message = "Novedad documental registrada correctamente."
 
     def dispatch(self, request, *args, **kwargs):
-        self.process = get_object_or_404(ForeignTenderProcess, pk=kwargs["process_pk"])
+        self.process = get_object_or_404(ForeignTenderProcess, pk=kwargs["process_pk"], module="EXTERIOR")
         return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form):
@@ -776,6 +783,8 @@ class ForeignTenderUpdateUpdateView(LoginRequiredMixin, SuccessMessageMixin, Upd
     template_name = "licitaciones/foreign_child_form.html"
     success_message = "Novedad documental actualizada correctamente."
 
+    def get_queryset(self): return ForeignTenderUpdate.objects.filter(process__module="EXTERIOR")
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update({"process": self.object.process, "child_type": "update"})
@@ -792,7 +801,7 @@ class ForeignTenderPurchaseOrderCreateView(LoginRequiredMixin, SuccessMessageMix
     success_message = "Orden de compra agregada correctamente."
 
     def dispatch(self, request, *args, **kwargs):
-        self.process = get_object_or_404(ForeignTenderProcess, pk=kwargs["process_pk"])
+        self.process = get_object_or_404(ForeignTenderProcess, pk=kwargs["process_pk"], module="EXTERIOR")
         return super().dispatch(request, *args, **kwargs)
 
     def get_form(self, form_class=None):
@@ -832,6 +841,8 @@ class ForeignTenderPurchaseOrderUpdateView(LoginRequiredMixin, SuccessMessageMix
     form_class = ForeignTenderPurchaseOrderForm
     template_name = "licitaciones/foreign_child_form.html"
     success_message = "Orden de compra actualizada correctamente."
+
+    def get_queryset(self): return ForeignTenderPurchaseOrder.objects.filter(process__module="EXTERIOR")
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
@@ -911,8 +922,8 @@ def export_national_tenders_csv(request):
 
 
 @login_required
-def export_foreign_tenders_excel(request):
-    queryset = ForeignTenderProcess.objects.filter(is_active=True).prefetch_related(
+def export_foreign_tenders_excel(request, module="EXTERIOR"):
+    queryset = ForeignTenderProcess.objects.filter(module=module, is_active=True).prefetch_related(
         "requirements__unit", "purchase_orders__provision_requests", "updates"
     ).order_by("-year", "process_number")
 
@@ -1197,7 +1208,7 @@ class ForeignProvisionRequestCreateView(LoginRequiredMixin, SuccessMessageMixin,
     success_message = 'Solicitud de provisión agregada correctamente.'
 
     def dispatch(self, request, *args, **kwargs):
-        self.purchase_order = get_object_or_404(ForeignTenderPurchaseOrder, pk=kwargs['order_pk'])
+        self.purchase_order = get_object_or_404(ForeignTenderPurchaseOrder, pk=kwargs['order_pk'], process__module="EXTERIOR")
         if not self.purchase_order.process.has_oca:
             messages.error(request, "Las Órdenes de Compra cerradas no admiten Solicitudes de Provisión.")
             return redirect(self.purchase_order.process.get_absolute_url())
@@ -1240,6 +1251,8 @@ class ForeignProvisionRequestUpdateView(LoginRequiredMixin, SuccessMessageMixin,
     form_class = ForeignProvisionRequestForm
     template_name = 'licitaciones/foreign_child_form.html'
     success_message = 'Solicitud de provisión actualizada correctamente.'
+
+    def get_queryset(self): return ForeignProvisionRequest.objects.filter(purchase_order__process__module="EXTERIOR")
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
